@@ -1,0 +1,82 @@
+# 1 Необходимо написать оптимальный запрос, который даст информацию о количестве очень усердных студентов.
+    (под усердным студентом мы понимаем студента, который правильно решил 20 задач за текущий месяц)
+
+SELECT COUNT(*) AS cool_students
+FROM (SELECT st_id
+      FROM peas
+      WHERE correct = TRUE
+        AND DATE_TRUNC('month', timest) = (SELECT DATE_TRUNC('month', MAX(timest)) FROM peas)
+    GROUP BY st_id
+    HAVING COUNT(*)>=20)
+AS result
+
+# Оптимизация воронки
+  Необходимо в одном запросе выгрузить следующую информацию о группах пользователей:
+
+    ARPU 
+    ARPAU 
+    CR в покупку 
+    СR активного пользователя в покупку 
+    CR пользователя из активности по математике (subject = ’math’) в покупку курса по математике
+    ARPU считается относительно всех пользователей, попавших в группы.
+
+    Активным считается пользователь, за все время решивший больше 10 задач правильно в любых дисциплинах.
+    Активным по математике считается пользователь, за все время решивший 2 или больше задач правильно по математике.
+    
+
+WITH
+all_students AS (
+                SELECT s.test_grp,
+                      COUNT(DISTINCT s.st_id) AS total_students
+                  FROM studs AS s
+              GROUP BY s.test_grp
+                ),
+active_students AS (
+                SELECT t.test_grp,
+                      COUNT(*) AS active_students
+                  FROM (
+                        SELECT s.st_id, s.test_grp
+                          FROM peas p
+                          JOIN studs AS s ON p.st_id = s.st_id
+                         WHERE p.correct = TRUE
+                      GROUP BY s.st_id, s.test_grp
+                        HAVING COUNT(*) > 10
+                          ) AS t
+                      GROUP BY t.test_grp
+                    ),
+active_m_students AS (
+                SELECT t.test_grp,
+                      COUNT(*) AS active_m_students
+                  FROM (
+                        SELECT s.st_id, s.test_grp
+                          FROM peas p
+                          JOIN studs s ON p.st_id = s.st_id
+                         WHERE p.correct = TRUE AND p.subject = 'Math'
+                      GROUP BY s.st_id, s.test_grp
+                        HAVING COUNT(*) >= 2
+                          ) AS t
+                      GROUP BY t.test_grp
+                    ),
+revenue AS (
+                SELECT s.test_grp,
+                      SUM(f.money) AS total_revenue,
+                      COUNT(DISTINCT CASE WHEN f.money>0 THEN f.st_id END) AS paying_students
+                  FROM studs AS s
+             LEFT JOIN final_project_check AS f ON s.st_id = f.st_id
+              GROUP BY s.test_grp
+)
+
+SELECT 
+    a.test_grp,
+    r.total_revenue::float / a.total_students AS ARPU,
+    r.total_revenue::float / at.active_students AS ARPAU,
+    r.paying_students::float / a.total_students AS CR_all_students,
+    r.paying_students::float / at.active_students AS CR_active_students,
+    r.paying_students::float / amt.active_m_students AS CR_active_math_students
+FROM all_students a
+LEFT JOIN active_students at ON a.test_grp = at.test_grp
+LEFT JOIN active_m_students amt ON a.test_grp = amt.test_grp
+LEFT JOIN revenue r ON a.test_grp = r.test_grp
+
+
+
